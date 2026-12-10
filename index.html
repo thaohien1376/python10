@@ -118,8 +118,8 @@
                 <div class="flex items-center gap-2 bg-slate-100 dark:bg-slate-800 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700">
                     <span class="text-xs font-bold px-2 py-0.5 rounded-md bg-blue-600 text-white" id="displayClass">10H7</span>
                     <span class="text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-200 max-w-[140px] truncate" id="displayName">Học sinh</span>
-                    <button id="switchUserBtn" title="Đổi học sinh / Đăng xuất" class="text-xs text-slate-400 hover:text-red-500 ml-1 cursor-pointer">
-                        ✎
+                    <button id="switchUserBtn" title="Đăng xuất để học sinh khác làm bài" class="ml-1 px-2 py-0.5 rounded-lg bg-red-50 hover:bg-red-100 dark:bg-red-950/50 dark:hover:bg-red-900/60 border border-red-200 dark:border-red-800/60 text-red-600 dark:text-red-400 text-[11px] font-bold transition cursor-pointer">
+                        🚪 Thoát / Đổi HS
                     </button>
                 </div>
 
@@ -1064,8 +1064,16 @@ finally:
         // 6. KẾT NỐI TRỢ LÝ AI GIA SƯ & SINH BÀI TẬP QUA GOOGLE APPS SCRIPT
         // =========================================================================
         async function callBackendGemini(promptText) {
-            const url = `${GOOGLE_SHEETS_WEBHOOK}?action=askAI&prompt=${encodeURIComponent(promptText)}`;
-            const response = await fetch(url);
+            const formBody = new URLSearchParams();
+            formBody.append("payload", JSON.stringify({
+                action: "askAI",
+                prompt: promptText
+            }));
+
+            const response = await fetch(GOOGLE_SHEETS_WEBHOOK, {
+                method: "POST",
+                body: formBody
+            });
 
             if (!response.ok) {
                 throw new Error(`HTTP ${response.status}`);
@@ -1319,10 +1327,23 @@ Hãy trả về DUY NHẤT một chuỗi JSON hợp lệ (không bọc trong mar
             });
 
             document.getElementById("switchUserBtn").addEventListener("click", () => {
-                document.getElementById("studentClassInput").value = state.studentClass;
-                document.getElementById("studentNameInput").value = state.studentName;
-                document.getElementById("classPinInput").value = CLASS_PIN;
+                if (!confirm("Bạn muốn thoát tài khoản hiện tại để học sinh khác đăng nhập mới?")) return;
+                localStorage.removeItem("tanha_py10_state_v3");
+                state.studentName = "";
+                state.isUnlocked = false;
+                state.solvedProblems = {};
+                state.attemptsMap = {};
+                state.usedAiMap = {};
+                state.xp = 0;
+                state.badges = [];
+                state.submissionLogs = [];
+                updateGamificationUI();
+                renderTopicsAndProblems();
+                renderCurrentProblem();
+                document.getElementById("studentNameInput").value = "";
+                document.getElementById("classPinInput").value = "";
                 document.getElementById("loginModal").classList.remove("hidden");
+                showToast("Đã thoát tài khoản cũ. Mời học sinh tiếp theo nhập thông tin!", "info");
             });
 
             document.getElementById("themeToggleBtn").addEventListener("click", () => {
