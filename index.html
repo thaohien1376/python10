@@ -1064,28 +1064,16 @@ finally:
         // 6. KẾT NỐI TRỢ LÝ AI GIA SƯ & SINH BÀI TẬP QUA GOOGLE APPS SCRIPT
         // =========================================================================
         async function callBackendGemini(promptText) {
-            const response = await fetch(GOOGLE_SHEETS_WEBHOOK, {
-                method: "POST",
-                headers: { "Content-Type": "text/plain;charset=utf-8" },
-                body: JSON.stringify({
-                    action: "askAI",
-                    prompt: promptText
-                })
-            });
-
-            if (!response.ok) {
-                throw new Error(`HTTP ${response.status}`);
-            }
-
-            const data = await response.json();
-            if (data.error) {
-                throw new Error(data.error.message || "Lỗi từ Gemini API");
-            }
-            if (data.candidates && data.candidates[0]?.content?.parts?.[0]?.text) {
-                return data.candidates[0].content.parts[0].text;
-            }
-            throw new Error("Không nhận được phản hồi hợp lệ từ AI");
-        }
+    const url = `${GOOGLE_SHEETS_WEBHOOK}?action=askAI&prompt=${encodeURIComponent(promptText)}`;
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json();
+    if (data.error) throw new Error(data.error.message || "Lỗi từ Gemini API");
+    if (data.candidates && data.candidates[0]?.content?.parts?.[0]?.text) {
+        return data.candidates[0].content.parts[0].text;
+    }
+    throw new Error("Không nhận được phản hồi hợp lệ từ AI");
+}
 
         function appendChatBubble(sender, text, isError = false) {
             const history = document.getElementById("aiChatHistory");
