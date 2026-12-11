@@ -352,12 +352,11 @@
 
     <script>
         // =========================================================================
-        // 1. CẤU HÌNH HỆ THỐNG (API KEY GEMINI NẰM TRONG GOOGLE APPS SCRIPT, KHÔNG LỘ Ở TRANG WEB)
+        // 1. CẤU HÌNH HỆ THỐNG (ĐÃ CHUYỂN API KEY SANG GOOGLE APPS SCRIPT ĐỂ BẢO MẬT)
         // =========================================================================
         const CLASS_PIN = "TANHA10";
         const GOOGLE_SHEETS_WEBHOOK = "https://script.google.com/macros/s/AKfycbwbhjCZfzBBHD674kieNmHAG-haF0_SUEWGfnTDCwQDTeSnv_fJERbqB02oqCKs5kdA/exec";
-        // Apps Script làm cầu nối gọi Gemini (tránh lỗi "User location is not supported" của Cloudflare Worker)
-        const AI_WORKER_URL = "https://script.google.com/macros/s/AKfycbxlZ3bIPL7u21_B-vWUBcdvxUBLR-Pj6vbHdhy4IjsEbiC-1sJjbt991IypFj92-WnG/exec";
+        const AI_WORKER_URL = "https://python10-ai.tantu-lh-259.workers.dev/";
 
         // =========================================================================
         // 2. KHO DỮ LIỆU 4 CHỦ ĐỀ & 12 BÀI TẬP PHÂN TẦNG (TUYỂN CHỌN TỪ TÀI LIỆU)
@@ -884,13 +883,7 @@
             }
 
             const wrapperCode = `
-import sys, io, traceback, time
-
-_deadline = 0
-def _tracer(frame, event, arg):
-    if time.time() > _deadline:
-        raise TimeoutError("Chương trình chạy quá lâu (có thể bị lặp vô hạn). Em kiểm tra lại vòng lặp while/for nhé!")
-    return _tracer
+import sys, io, traceback
 
 _stdin_lines = ${JSON.stringify(stdinText)}.splitlines()
 _stdin_idx = 0
@@ -910,14 +903,11 @@ sys.stdout = _captured_out
 
 _error_msg = ""
 try:
-    _deadline = time.time() + 8
-    sys.settrace(_tracer)
     exec(${JSON.stringify(userCode)}, {"__name__": "__main__"})
-except BaseException as e:
+except Exception as e:
     _tb = traceback.format_exc().splitlines()
     _error_msg = "\\n".join(_tb[-3:]) if len(_tb) >= 3 else str(e)
 finally:
-    sys.settrace(None)
     sys.stdout = _old_stdout
 
 (_captured_out.getvalue(), _error_msg)
@@ -926,14 +916,6 @@ finally:
             const [stdoutVal, errVal] = res.toJs();
             res.destroy();
             return { stdout: stdoutVal, error: errVal };
-        }
-
-        function escapeHtml(str) {
-            return String(str == null ? "" : str)
-                .replace(/&/g, "&amp;")
-                .replace(/</g, "&lt;")
-                .replace(/>/g, "&gt;")
-                .replace(/"/g, "&quot;");
         }
 
         function normalizeOutput(str) {
@@ -948,26 +930,7 @@ finally:
 
         let lastGradingFeedback = "";
 
-        let isGrading = false;
         async function handleGradeSubmission() {
-            if (isGrading) return;
-            isGrading = true;
-            const btn = document.getElementById("submitGradeBtn");
-            if (btn) btn.disabled = true;
-            try {
-                await gradeSubmissionCore();
-            } catch (err) {
-                console.error("Grade error:", err);
-                document.getElementById("testResultsContainer").innerHTML =
-                    `<div class="p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700">⚠️ Có lỗi khi chấm bài: ${escapeHtml(err.message)}. Em bấm nộp lại nhé!</div>`;
-                showToast("Có lỗi khi chấm bài, em thử lại nhé!", "error");
-            } finally {
-                isGrading = false;
-                if (btn) btn.disabled = false;
-            }
-        }
-
-        async function gradeSubmissionCore() {
             if (!isPyodideReady) {
                 showToast("Máy ảo Python 3 đang nạp, em đợi vài giây rồi bấm lại nhé!", "warning");
                 return;
@@ -994,18 +957,13 @@ finally:
             for (let i = 0; i < prob.tests.length; i++) {
                 const t = prob.tests[i];
                 const testLabel = t.sample ? `Test ${i + 1} (Mẫu)` : `Test ${i + 1} (Ẩn)`;
-                let res;
-                try {
-                    res = await runPythonWithInput(userCode, t.input);
-                } catch (e) {
-                    res = { stdout: "", error: String(e && e.message ? e.message : e) };
-                }
+                const res = await runPythonWithInput(userCode, t.input);
 
                 if (res.error) {
                     resultsHtml += `
                         <div class="p-2.5 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/60 text-red-700 dark:text-red-300">
                             <div class="font-bold">❌ ${testLabel}: Lỗi thực thi (Runtime / Syntax Error)</div>
-                            <pre class="mt-1 text-[11px] font-mono bg-white/80 dark:bg-slate-900 p-2 rounded overflow-x-auto">${escapeHtml(res.error)}</pre>
+                            <pre class="mt-1 text-[11px] font-mono bg-white/80 dark:bg-slate-900 p-2 rounded overflow-x-auto">${res.error}</pre>
                         </div>
                     `;
                     diagnosticNotes.push(`${testLabel} gặp lỗi: ${res.error}`);
@@ -1017,14 +975,14 @@ finally:
                         resultsHtml += `
                             <div class="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300 flex items-center justify-between">
                                 <span class="font-bold">✅ ${testLabel}: Chính xác</span>
-                                <span class="text-[11px] font-mono">Output: ${escapeHtml(actual).replace(/\n/g, " | ")}</span>
+                                <span class="text-[11px] font-mono">Output: ${actual.replace(/\n/g, " | ")}</span>
                             </div>
                         `;
                     } else {
                         resultsHtml += `
                             <div class="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 text-amber-800 dark:text-amber-300">
                                 <div class="font-bold">⚠️ ${testLabel}: Chưa khớp kết quả</div>
-                                ${t.sample ? `<div class="mt-1 text-[11px] font-mono">• Input: <code>${escapeHtml(t.input).replace(/\n/g, " ")}</code><br>• Mong đợi: <code>${escapeHtml(expected)}</code> | Em in ra: <code>${escapeHtml(actual) || "(trống)"}</code></div>` : `<div class="mt-0.5 text-[11px]">Hãy kiểm tra lại các trường hợp biên hoặc điều kiện rẽ nhánh/vòng lặp.</div>`}
+                                ${t.sample ? `<div class="mt-1 text-[11px] font-mono">• Input: <code>${t.input.replace(/\n/g, " ")}</code><br>• Mong đợi: <code>${expected}</code> | Em in ra: <code>${actual || "(trống)"}</code></div>` : `<div class="mt-0.5 text-[11px]">Hãy kiểm tra lại các trường hợp biên hoặc điều kiện rẽ nhánh/vòng lặp.</div>`}
                             </div>
                         `;
                         diagnosticNotes.push(`${testLabel} sai (mong đợi "${expected}", thực tế "${actual}")`);
@@ -1068,7 +1026,6 @@ finally:
             }
 
             const logEntry = {
-                id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
                 time: new Date().toLocaleString("vi-VN"),
                 lop: state.studentClass,
                 hoTen: state.studentName,
@@ -1085,121 +1042,47 @@ finally:
             syncResultToGoogleSheets(logEntry);
         }
 
-        const PENDING_KEY = "python10_pending_sheets_v1";
-        function loadPendingSheets() {
-            try { return JSON.parse(localStorage.getItem(PENDING_KEY) || "[]"); } catch (e) { return []; }
-        }
-        function savePendingSheets(arr) {
-            try { localStorage.setItem(PENDING_KEY, JSON.stringify(arr.slice(-200))); } catch (e) {}
-        }
-
-        // Gửi 1 dòng kết quả và KIỂM TRA phản hồi thật từ Apps Script (không dùng no-cors nữa)
-        async function postToSheet(entry) {
-            const res = await fetch(GOOGLE_SHEETS_WEBHOOK, {
-                method: "POST",
-                headers: { "Content-Type": "text/plain;charset=utf-8" },
-                body: JSON.stringify(entry)
-            });
-            const text = await res.text();
-            if (!res.ok) throw new Error("HTTP " + res.status);
-            let out = null;
-            try { out = JSON.parse(text); } catch (e) {}
-            if (out && out.ok === false) throw new Error(out.error || "Bảng tính từ chối dữ liệu");
-            if (!out && /<html|accounts\.google\.com|ServiceLogin/i.test(text)) {
-                throw new Error("Apps Script chưa cho phép truy cập công khai (Anyone)");
-            }
-        }
-
-        let isFlushingSheets = false;
-        async function flushPendingSheets() {
-            if (isFlushingSheets) return;
-            const syncLabel = document.getElementById("sheetsSyncStatus");
-            let queue = loadPendingSheets();
-            if (!queue.length) return;
-            isFlushingSheets = true;
-            try {
-                const remaining = [];
-                let failed = false;
-                for (const item of queue) {
-                    if (failed) { remaining.push(item); continue; }
-                    try {
-                        await postToSheet(item);
-                    } catch (err) {
-                        failed = true;
-                        item._tries = (item._tries || 0) + 1;
-                        if (item._tries < 5) remaining.push(item); // quá 5 lần thì bỏ để khỏi lặp mãi
-                    }
-                }
-                savePendingSheets(remaining);
-                if (syncLabel) {
-                    syncLabel.textContent = remaining.length
-                        ? `⚠️ Còn ${remaining.length} lượt nộp chưa gửi được, máy sẽ tự gửi lại`
-                        : "✅ Đã lưu kết quả về Google Sheets";
-                }
-            } finally {
-                isFlushingSheets = false;
-            }
-        }
-
         async function syncResultToGoogleSheets(logEntry) {
             const syncLabel = document.getElementById("sheetsSyncStatus");
             if (!GOOGLE_SHEETS_WEBHOOK || !GOOGLE_SHEETS_WEBHOOK.startsWith("http")) return;
 
             syncLabel.textContent = "⏳ Đang gửi điểm về bảng tính giáo viên...";
             try {
-                await postToSheet(logEntry);
+                await fetch(GOOGLE_SHEETS_WEBHOOK, {
+                    method: "POST",
+                    mode: "no-cors",
+                    headers: { "Content-Type": "text/plain;charset=utf-8" },
+                    body: JSON.stringify(logEntry)
+                });
                 syncLabel.textContent = "✅ Đã lưu kết quả về Google Sheets";
-                flushPendingSheets();
             } catch (err) {
-                const queue = loadPendingSheets();
-                queue.push(logEntry);
-                savePendingSheets(queue);
-                syncLabel.textContent = "⚠️ Chưa gửi được về Sheets — đã lưu trên máy, sẽ tự gửi lại";
+                syncLabel.textContent = "⚠️ Lưu cục bộ (Mạng chậm)";
                 console.warn("Sheets sync warning:", err);
             }
         }
-
-        window.addEventListener("online", flushPendingSheets);
-        window.addEventListener("load", () => setTimeout(flushPendingSheets, 4000));
-        setInterval(flushPendingSheets, 60000);
 
         // =========================================================================
         // 6. KẾT NỐI TRỢ LÝ AI GIA SƯ & SINH BÀI TẬP QUA GOOGLE APPS SCRIPT
         // =========================================================================
         async function callBackendGemini(promptText) {
-            let response;
-            try {
-                // text/plain để trình duyệt không gửi preflight (Apps Script không xử lý OPTIONS)
-                response = await fetch(AI_WORKER_URL, {
-                    method: "POST",
-                    headers: { "Content-Type": "text/plain;charset=utf-8" },
-                    body: JSON.stringify({ prompt: promptText })
-                });
-            } catch (netErr) {
-                throw new Error("Không kết nối được máy chủ AI");
-            }
+            const response = await fetch(AI_WORKER_URL, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ prompt: promptText })
+            });
 
-            const raw = await response.text();
-            let data = null;
-            try { data = JSON.parse(raw); } catch (e) {}
-
-            if (!data) {
-                if (/<html|accounts\.google\.com|ServiceLogin/i.test(raw)) {
-                    throw new Error("Apps Script AI chưa mở quyền truy cập 'Anyone'");
-                }
-                throw new Error(`Máy chủ AI trả dữ liệu lạ (HTTP ${response.status})`);
-            }
-            if (data.error) {
-                const msg = typeof data.error === "string" ? data.error : (data.error.message || "Lỗi từ Gemini API");
-                throw new Error(msg.slice(0, 160));
-            }
             if (!response.ok) {
                 throw new Error(`HTTP ${response.status}`);
             }
-            const text = data.candidates?.[0]?.content?.parts?.map(p => p.text || "").join("").trim();
-            if (text) return text;
-            const blocked = data.promptFeedback?.blockReason || data.candidates?.[0]?.finishReason;
-            throw new Error("Không nhận được phản hồi hợp lệ từ AI" + (blocked ? ` (${blocked})` : ""));
+
+            const data = await response.json();
+            if (data.error) {
+                throw new Error(data.error.message || "Lỗi từ Gemini API");
+            }
+            if (data.candidates && data.candidates[0]?.content?.parts?.[0]?.text) {
+                return data.candidates[0].content.parts[0].text;
+            }
+            throw new Error("Không nhận được phản hồi hợp lệ từ AI");
         }
 
         function appendChatBubble(sender, text, isError = false) {
@@ -1311,20 +1194,11 @@ Hãy trả về DUY NHẤT một chuỗi JSON hợp lệ (không bọc trong mar
             try {
                 let rawText = await callBackendGemini(prompt);
                 rawText = rawText.replace(/```json/gi, "").replace(/```/g, "").trim();
-                const firstBrace = rawText.indexOf("{");
-                const lastBrace = rawText.lastIndexOf("}");
-                if (firstBrace < 0 || lastBrace <= firstBrace) throw new Error("AI không trả về JSON hợp lệ");
-                const parsed = JSON.parse(rawText.slice(firstBrace, lastBrace + 1));
+                const parsed = JSON.parse(rawText);
 
                 if (!parsed.title || !Array.isArray(parsed.tests) || parsed.tests.length < 2) {
                     throw new Error("Dữ liệu bài tập AI trả về chưa đủ cấu trúc.");
                 }
-
-                parsed.tests = parsed.tests.map(t => ({
-                    input: String(t.input == null ? "" : t.input),
-                    output: String(t.output == null ? "" : t.output),
-                    sample: !!t.sample
-                }));
 
                 const newProb = {
                     id: `ai_${topic.id}_${Date.now()}`,
